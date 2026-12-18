@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Suemis App</title>
+<style>
+  :root { --blau: #1f4e8c; --grau: #f2f4f7; --rand: #d6dbe3; --text: #1b1f24; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--grau); color: var(--text); }
+  header { background: var(--blau); color: #fff; padding: 14px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  header h1 { font-size: 1.2rem; margin: 0; }
+  header button { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.6); }
+  main { max-width: 720px; margin: 24px auto; padding: 0 16px; }
+  .karte { background: #fff; border: 1px solid var(--rand); border-radius: 10px; padding: 20px; margin-bottom: 16px; }
+  label { display: block; font-size: .9rem; margin: 10px 0 4px; }
+  input, textarea { width: 100%; padding: 10px; font: inherit; border: 1px solid var(--rand); border-radius: 6px; }
+  button { font: inherit; padding: 9px 16px; border-radius: 6px; border: 0; background: var(--blau); color: #fff; cursor: pointer; }
+  button.leise { background: #e6eaf0; color: var(--text); }
+  .zeile { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--grau); }
+  li small { color: #667; display: block; margin-top: 2px; }
+  .meldung { padding: 10px 12px; border-radius: 6px; margin-top: 12px; display: none; }
+  .meldung.fehler { display: block; background: #fdecea; color: #8a1c12; }
+  .meldung.gut { display: block; background: #e8f5e9; color: #1d5e20; }
+  .versteckt { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Suemis App</h1>
+  <button id="abmelden" class="versteckt">Abmelden</button>
+</header>
+<main>
+  <!-- Hinweis, solange Supabase noch nicht eingetragen ist -->
+  <div id="einrichten" class="karte versteckt">
+    <h2>Noch nicht eingerichtet</h2>
+    <p>Oben in dieser Datei fehlen noch die Adresse und der Publishable Key des Supabase-Projekts. Die Anleitung steht in <code>claude-start.md</code>.</p>
+  </div>
+
+  <!-- Anmeldung -->
+  <div id="anmeldung" class="karte versteckt">
+    <h2>Anmelden</h2>
+    <form id="anmeldeFormular">
+      <label for="mail">E-Mail</label>
+      <input id="mail" type="email" autocomplete="username" required>
+      <label for="passwort">Passwort</label>
+      <input id="passwort" type="password" autocomplete="current-password" required>
+      <div class="zeile">
+        <button type="submit">Anmelden</button>
+      </div>
+    </form>
+    <div id="anmeldeMeldung" class="meldung"></div>
+  </div>
+
+  <!-- Inhalt nach der Anmeldung: einfache Notizliste als Beispiel -->
+  <div id="inhalt" class="versteckt">
+    <div class="karte">
+      <h2>Neue Notiz</h2>
+      <form id="notizFormular">
+        <textarea id="notizText" rows="3" placeholder="Was gibt es Neues?" required></textarea>
+        <div class="zeile"><button type="submit">Speichern</button></div>
+      </form>
+      <div id="notizMeldung" class="meldung"></div>
+    </div>
+    <div class="karte">
+      <h2>Notizen</h2>
+      <ul id="liste"></ul>
+    </div>
+  </div>
+</main>
+
+<script type="module">
+  // ===============================================================
+  //  EINSTELLUNGEN: hier die Werte aus Supabase eintragen
+  //  (Supabase → Project Settings → API). Der Publishable Key ist
+  //  öffentlich und darf hier stehen. Nie den Secret Key eintragen!
+  // ===============================================================
+  const SUPABASE_URL = "https://wwtzkytveofntccutear.supabase.co";
+  const SUPABASE_KEY = "sb_publishable_lSubimzRoMMjZybYJxoyMA_Mi1E3Kb_";
+
+  const $ = (id) => document.getElementById(id);
+  const zeigen = (id, ja) => $(id).classList.toggle("versteckt", !ja);
+
+  // Text sicher ins Markup bringen (verhindert eingeschleusten Code)
+  function esc(t) {
+    return String(t ?? "").replace(/[&<>"']/g, (z) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[z]));
+  }
+
+  function meldung(id, text, art) {
+    const el = $(id);
+    el.textContent = text;
+    el.className = "meldung " + (text ? art : "");
+  }
+
+  const eingerichtet = !SUPABASE_URL.includes("DEIN-PROJEKT") && !SUPABASE_KEY.includes("DEIN_");
+  if (!eingerichtet) {
+    zeigen("einrichten", true);
+  } else {
+    start();
+  }
+
+  // Supabase erst laden, wenn eingetragen; so erscheint der Hinweis oben
+  // auch ohne Internet bzw. wenn die Bibliothek nicht erreichbar ist.
+  async function start() {
+    let createClient;
+    try {
+      ({ createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm"));
+    } catch (err) {
+      zeigen("anmeldung", true);
+      meldung("anmeldeMeldung", "Supabase konnte nicht geladen werden. Internet prüfen und neu laden.", "fehler");
+      return;
+    }
+    const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    async function laden() {
+      const { data, error } = await sb.from("notizen")
+        .select("id, text, erstellt_am").order("erstellt_am", { ascending: false }).limit(200);
+      if (error) {
+        $("liste").innerHTML = `<li>Konnte nicht laden: ${esc(error.message)}</li>`;
+        return;
+      }
+      $("liste").innerHTML = data.length ? data.map((n) => `
+        <li>
+          <div>${esc(n.text)}<small>${esc(new Date(n.erstellt_am).toLocaleString("de-CH"))}</small></div>
+          <button class="leise" data-weg="${esc(n.id)}">Löschen</button>
+        </li>`).join("") : "<li>Noch keine Notizen.</li>";
+    }
+
+    function ansicht(sitzung) {
+      const drin = !!sitzung;
+      zeigen("anmeldung", !drin);
+      zeigen("inhalt", drin);
+      zeigen("abmelden", drin);
+      if (drin) laden();
+    }
+
+    sb.auth.getSession().then(({ data }) => ansicht(data.session));
+    sb.auth.onAuthStateChange((_e, sitzung) => ansicht(sitzung));
+
+    $("anmeldeFormular").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      meldung("anmeldeMeldung", "", "");
+      const { error } = await sb.auth.signInWithPassword({ email: $("mail").value.trim(), password: $("passwort").value });
+      if (error) meldung("anmeldeMeldung", "Anmelden ging nicht: " + error.message, "fehler");
+    });
+
+    $("abmelden").addEventListener("click", () => sb.auth.signOut());
+
+    $("notizFormular").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const text = $("notizText").value.trim();
+      if (!text) return;
+      const { error } = await sb.from("notizen").insert({ text });
+      if (error) { meldung("notizMeldung", "Speichern ging nicht: " + error.message, "fehler"); return; }
+      $("notizText").value = "";
+      meldung("notizMeldung", "Gespeichert.", "gut");
+      laden();
+    });
+
+    $("liste").addEventListener("click", async (e) => {
+      const id = e.target.dataset?.weg;
+      if (!id || !confirm("Diese Notiz löschen?")) return;
+      const { error } = await sb.from("notizen").delete().eq("id", id);
+      if (error) { alert("Löschen ging nicht: " + error.message); return; }
+      laden();
+    });
+  }
+</script>
+</body>
+</html>
