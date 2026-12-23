@@ -315,7 +315,7 @@ body.ohne-anim .meldung{animation:ruhig-toast .2s ease-out both}body.ohne-anim .
 @keyframes ruhig-neu{0%{opacity:0;transform:translateY(6px);box-shadow:0 0 0 0 var(--pink)}20%{opacity:1;transform:none;box-shadow:0 0 0 2px var(--pink)}100%{box-shadow:0 0 0 0 transparent}}
 @keyframes ruhig-leuchten{0%,100%{opacity:1;filter:none}50%{opacity:.55;filter:drop-shadow(0 0 4px #ff5a68)}}
 /* Wünsche Sümi Dezember 2026 */
-.ava.mit-foto{overflow:hidden;background:#2a2d33}.ava.mit-foto img{width:100%;height:100%;object-fit:cover;display:block}
+.ava.mit-foto{overflow:hidden;background:#2a2d33}.ava.mit-foto img{width:100%;height:100%;object-fit:cover;object-position:50% 20%;display:block}
 .foto-knoepfe{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px;width:100%}
 .schild.express{background:#e11d2e;color:#fff;display:inline-flex;align-items:center;gap:3px;margin-right:4px}
 .schild.express svg.i{stroke-width:2.4}
@@ -539,9 +539,10 @@ function fehlerText(e) {
 
 // Bilder liegen als Datei im Speicher. In D steht die Adresse zum Anzeigen, hier der Pfad dazu.
 const pfadZu = new Map(), urlZu = new Map();
+const EXTERN = /^https?:\/\/(?!.*\/storage\/v1\/)/; // Bild von einer Internetadresse (z. B. suemi.ch), nicht aus dem Speicher
 const LINK_TAGE = 7;
 async function linksHolen(pfade) {
-  const fehlen = [...new Set(pfade.filter((p) => p && !(urlZu.get(p)?.bis > Date.now())))];
+  const fehlen = [...new Set(pfade.filter((p) => p && !EXTERN.test(p) && !(urlZu.get(p)?.bis > Date.now())))];
   if (!fehlen.length) return;
   for (const x of holeWert(await sb.storage.from("dateien").createSignedUrls(fehlen, LINK_TAGE * 86400)) || []) {
     if (!x.signedUrl) continue;
@@ -560,7 +561,7 @@ async function bilderHochladen() {
 const TABELLEN = ["mitarbeitende", "kommissionen", "plaene", "bestellungen", "einstellungen"];
 // So sieht D als Tabellenzeilen aus
 function zeilen() {
-  const pfad = (u) => pfadZu.get(u) || "";
+  const pfad = (u) => pfadZu.get(u) || (EXTERN.test(u || "") ? u : "");
   return {
     mitarbeitende: D.leute.map((p) => ({ id: p.id, name: p.name, abteilung: p.abteilung || "", funktion: p.funktion || "", geburtstag: p.geburtstag || null, notiz: p.notiz || "", farbe: p.farbe, foto: pfad(p.foto), darstellung: D.einst.je[p.id] || {} })),
     kommissionen: D.kom.map((k) => ({ id: k.id, name: k.name, abteilung: k.abteilung || "", verantwortlich: k.verantwortlich || "" })),
@@ -584,7 +585,7 @@ async function holen() {
   return { leute, kom, plaene, best, einst: einst[0] };
 }
 function einsetzen(r) {
-  const url = (p) => (p && urlZu.get(p)?.url) || "", zeit = (t) => t ? new Date(t).toISOString() : "";
+  const url = (p) => (p && (EXTERN.test(p) ? p : urlZu.get(p)?.url)) || "", zeit = (t) => t ? new Date(t).toISOString() : "";
   const n = vorgabe(), e = r.einst;
   n.leute = r.leute.map((p) => ({ id: p.id, login: p.user_id ? p.login : "", name: p.name, abteilung: p.abteilung, funktion: p.funktion, geburtstag: p.geburtstag || "", notiz: p.notiz, farbe: /^#[0-9a-f]{6}$/i.test(p.farbe) ? p.farbe : FARBEN[3], foto: url(p.foto) }));
   n.kom = r.kom.map((k) => ({ id: k.id, name: k.name, abteilung: k.abteilung, verantwortlich: k.verantwortlich, plaene: r.plaene.filter((x) => x.kommission_id === k.id).map((x) => ({ id: x.id, name: x.name, typ: x.typ, datum: zeit(x.datum) })) }));
@@ -636,7 +637,8 @@ async function schreiben() {
       }
     }
     if (D.admin !== stand.admin) { holeWert(await sb.rpc("admin_uebergeben", { neu: D.admin })); stand.admin = D.admin; }
-    if (alteBilder.length) sb.storage.from("dateien").remove(alteBilder).then(() => {}, () => {});
+    const wegBilder = alteBilder.filter((x) => !EXTERN.test(x));
+    if (wegBilder.length) sb.storage.from("dateien").remove(wegBilder).then(() => {}, () => {});
     offen = false; baldNachladen();
     return true;
   } catch (e) {
